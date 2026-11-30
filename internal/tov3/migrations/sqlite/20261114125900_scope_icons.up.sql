@@ -1,0 +1,2 @@
+ALTER TABLE api_permissions ADD COLUMN icon TEXT NOT NULL DEFAULT '';
+ALTER TABLE oidc_custom_scopes ADD COLUMN icon TEXT NOT NULL DEFAULT '';
