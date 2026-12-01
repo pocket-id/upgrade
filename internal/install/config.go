@@ -30,10 +30,10 @@ type Config struct {
 	CachePath     string `env:"CACHE_PATH"`
 	GeoLiteDBPath string `env:"GEOLITE_DB_PATH"`
 
-	FrancisHost        string `env:"EXPERIMENTAL_FRANCIS_HOST"`
-	FrancisHostPSK     []byte `env:"EXPERIMENTAL_FRANCIS_HOST_PSK"`
-	FrancisHostJWTFile string `env:"EXPERIMENTAL_FRANCIS_HOST_JWT_FILE"`
-	FrancisCA          []byte `env:"EXPERIMENTAL_FRANCIS_CA"`
+	FrancisRuntimeAddress string `env:"FRANCIS_RUNTIME_ADDRESS"`
+	FrancisHostPSK        []byte `env:"FRANCIS_HOST_PSK"`
+	FrancisHostJWTFile    string `env:"FRANCIS_HOST_JWT_FILE"`
+	FrancisCA             []byte `env:"FRANCIS_CA"`
 
 	// Postgres is derived from the connection string
 	Postgres bool
@@ -57,11 +57,11 @@ func LoadConfig() (*Config, error) {
 	// Load the values Pocket ID also accepts from the file named by the "_FILE" variant of their variable
 	// Strings are trimmed like Pocket ID does, while keys are used byte for byte, because a trimmed ENCRYPTION_KEY would encrypt secrets Pocket ID cannot decrypt
 	for name, dest := range map[string]any{
-		"ENCRYPTION_KEY":                &cfg.EncryptionKey,
-		"DB_CONNECTION_STRING":          &cfg.DBConnectionString,
-		"S3_SECRET_ACCESS_KEY":          &cfg.S3SecretAccessKey,
-		"EXPERIMENTAL_FRANCIS_HOST_PSK": &cfg.FrancisHostPSK,
-		"EXPERIMENTAL_FRANCIS_CA":       &cfg.FrancisCA,
+		"ENCRYPTION_KEY":       &cfg.EncryptionKey,
+		"DB_CONNECTION_STRING": &cfg.DBConnectionString,
+		"S3_SECRET_ACCESS_KEY": &cfg.S3SecretAccessKey,
+		"FRANCIS_HOST_PSK":     &cfg.FrancisHostPSK,
+		"FRANCIS_CA":           &cfg.FrancisCA,
 	} {
 		fileName := os.Getenv(name + "_FILE")
 		if fileName == "" {
@@ -102,13 +102,13 @@ func LoadConfig() (*Config, error) {
 	cfg.FileBackend = strings.ToLower(cfg.FileBackend)
 	switch cfg.FileBackend {
 	case "s3", "database":
-	case "", "filesystem":
+	case "", "filesystem", "shared-filesystem":
 		cfg.FileBackend = "filesystem"
 		if cfg.UploadPath == "" {
 			cfg.UploadPath = "data/uploads"
 		}
 	default:
-		return nil, errors.New("invalid FILE_BACKEND value. Must be 'filesystem', 'database', or 's3'")
+		return nil, errors.New("invalid FILE_BACKEND value. Must be 'filesystem', 'shared-filesystem', 'database', or 's3'")
 	}
 
 	// v3 keeps the files it can download or render again in this folder
@@ -116,10 +116,16 @@ func LoadConfig() (*Config, error) {
 		cfg.CachePath = "cache"
 	}
 
+	// v3 ignores the name a standalone Francis runtime had before, so the upgrade would write the actor state to the embedded runtime while the old state stays in the standalone one
+	legacyFrancisHost := strings.TrimSpace(strings.ToLower(os.Getenv("EXPERIMENTAL_FRANCIS_HOST")))
+	if cfg.FrancisRuntimeAddress == "" && legacyFrancisHost != "" && legacyFrancisHost != "embedded" {
+		return nil, errors.New("EXPERIMENTAL_FRANCIS_HOST was renamed in Pocket ID v3: rename it and the other EXPERIMENTAL_FRANCIS_* variables to FRANCIS_RUNTIME_ADDRESS, FRANCIS_HOST_PSK, FRANCIS_HOST_JWT_FILE and FRANCIS_CA")
+	}
+
 	// Any value other than "embedded" lists the addresses of a standalone Francis runtime
-	francisHost := strings.TrimSpace(strings.ToLower(cfg.FrancisHost))
-	if francisHost != "" && francisHost != "embedded" {
-		for address := range strings.SplitSeq(francisHost, ",") {
+	francisRuntimeAddress := strings.TrimSpace(strings.ToLower(cfg.FrancisRuntimeAddress))
+	if francisRuntimeAddress != "" && francisRuntimeAddress != "embedded" {
+		for address := range strings.SplitSeq(francisRuntimeAddress, ",") {
 			address = strings.TrimSpace(address)
 			if address != "" {
 				cfg.FrancisAddresses = append(cfg.FrancisAddresses, address)
