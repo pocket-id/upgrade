@@ -502,6 +502,7 @@ func TestUpgradeActorStateFromState(t *testing.T) {
 		delete(expected, "EmailApiKeyExpirationEnabled")
 		delete(expected, "EmailOneTimeAccessAsAdminEnabled")
 		expected["EmailVerification"] = "optional"
+		expected["SmtpEnabled"] = "true"
 		expected["SmtpPassword"] = after["SmtpPassword"]
 		assert.Equal(t, expected, after)
 
@@ -577,6 +578,36 @@ func TestUpgradeCarriesEmailSettingsOverToUsers(t *testing.T) {
 				} else {
 					require.ErrorIs(t, err, actor.ErrStateNotFound)
 				}
+			})
+		})
+	}
+}
+
+func TestUpgradeTurnsEmailsOnWithAMailServer(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		config string
+		env    map[string]string
+		want   string
+	}{
+		{name: "stored mail server", config: `{"smtpHost":"smtp.example.com"}`, want: "true"},
+		{name: "mail server in the environment", config: `{"appName":"Legacy ID"}`, env: map[string]string{"SMTP_HOST": "smtp.example.com"}, want: "true"},
+		{name: "no mail server", config: `{"appName":"Legacy ID"}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			for name, value := range tt.env {
+				t.Setenv(name, value)
+			}
+			forEachDialect(t, func(t *testing.T, postgres bool) {
+				inst := newLegacyDatabase(t, postgres)
+				_, err := inst.DB.ExecContext(t.Context(), `INSERT INTO kv ("key", value) VALUES ($1, $2)`, legacyConfigKey, tt.config)
+				require.NoError(t, err)
+
+				require.NoError(t, Upgrade(t.Context(), inst))
+
+				var appConfig map[string]string
+				require.NoError(t, readState(t, inst, appConfigActorType, actor.SingletonActorID, &appConfig))
+				assert.Equal(t, tt.want, appConfig["SmtpEnabled"])
 			})
 		})
 	}

@@ -197,6 +197,11 @@ func upgradeAppConfig(ctx context.Context, db *sql.DB, store install.StateStore,
 	// v3 always lets admins send login codes once emails are on
 	delete(state, "EmailOneTimeAccessAsAdminEnabled")
 
+	// v3 only sends emails once they are turned on, which earlier versions did whenever a mail server was set up
+	if state["SmtpHost"] != "" || os.Getenv("SMTP_HOST") != "" {
+		state["SmtpEnabled"] = "true"
+	}
+
 	// v3 creates a default config by itself when there is none
 	if len(state) == 0 {
 		return nil
