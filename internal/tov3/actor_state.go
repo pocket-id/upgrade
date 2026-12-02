@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"strings"
 	"time"
 
@@ -171,11 +172,6 @@ func upgradeAppConfig(ctx context.Context, db *sql.DB, store install.StateStore,
 		return err
 	}
 
-	// v3 creates a default config by itself when there is none
-	if len(state) == 0 {
-		return nil
-	}
-
 	// Two switches became settings with more than two modes, where the mode wins if a version already saved one
 	for legacyField, mode := range map[string][2]string{
 		"EmailLoginNotificationEnabled": {"EmailLoginNotificationMode", "browserRecognition"},
@@ -188,6 +184,19 @@ func upgradeAppConfig(ctx context.Context, db *sql.DB, store install.StateStore,
 			}
 		}
 		delete(state, legacyField)
+	}
+
+	// Sign-in notifications and API key expiry warnings became preferences of each user, so every existing user starts with what the admin had set for everyone
+	err = carryOverEmailPreferences(ctx, db, state["EmailLoginNotificationMode"], state["EmailApiKeyExpirationEnabled"])
+	if err != nil {
+		return fmt.Errorf("failed to carry the email settings over to the users: %w", err)
+	}
+	delete(state, "EmailLoginNotificationMode")
+	delete(state, "EmailApiKeyExpirationEnabled")
+
+	// v3 creates a default config by itself when there is none
+	if len(state) == 0 {
+		return nil
 	}
 
 	// v3 only reads secrets that are encrypted, which no earlier version did
@@ -203,6 +212,39 @@ func upgradeAppConfig(ctx context.Context, db *sql.DB, store install.StateStore,
 	}
 
 	return store.SetState(ctx, appConfigActorType, actor.SingletonActorID, state, nil)
+}
+
+// carryOverEmailPreferences gives every user the preferences that match the admin's settings, where an environment variable overrides the stored value as it did before
+// A user who already has preferences keeps them, which makes a repeated run after an interruption harmless
+func carryOverEmailPreferences(ctx context.Context, db *sql.DB, notificationMode, apiKeyExpiry string) error {
+	// Versions before the notification modes read a switch instead, which turned on what became the browser recognition mode
+	if value, ok := os.LookupEnv("EMAIL_LOGIN_NOTIFICATION_MODE"); ok {
+		notificationMode = value
+	} else if value, ok := os.LookupEnv("EMAIL_LOGIN_NOTIFICATION_ENABLED"); ok {
+		notificationMode = "disabled"
+		if utils.IsTruthy(value) {
+			notificationMode = "browserRecognition"
+		}
+	}
+	if value, ok := os.LookupEnv("EMAIL_API_KEY_EXPIRATION_ENABLED"); ok {
+		apiKeyExpiry = value
+	}
+
+	// The mode that looked at the IP address and browser is gone, and unrecognized browsers are the closest that is left
+	// An unset value was the default of the earlier versions, which sent neither email
+	signInNotifications := "disabled"
+	switch notificationMode {
+	case "always":
+		signInNotifications = "always"
+	case "browserRecognition", "ipAndUserAgent":
+		signInNotifications = "unrecognizedBrowser"
+	}
+
+	// SQLite needs the WHERE clause to tell the upsert apart from a join constraint
+	_, err := db.ExecContext(ctx, `INSERT INTO user_preferences (user_id, sign_in_notifications, api_key_expiry_emails, email_login_codes)
+		SELECT id, $1, $2, TRUE FROM users WHERE TRUE
+		ON CONFLICT (user_id) DO NOTHING`, signInNotifications, utils.IsTruthy(apiKeyExpiry))
+	return err
 }
 
 func upgradeSignupTokens(ctx context.Context, db *sql.DB, store install.StateStore) error {

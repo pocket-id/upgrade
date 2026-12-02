@@ -418,15 +418,14 @@ func TestUpgradeActorStateFromKV(t *testing.T) {
 
 		require.NoError(t, Upgrade(t.Context(), inst))
 
-		// The switches became modes and the secret is encrypted, while empty and unknown settings are left to v3's defaults
+		// The switch became a mode and the secret is encrypted, while empty and unknown settings are left to v3's defaults
 		var appConfig map[string]string
 		require.NoError(t, readState(t, inst, appConfigActorType, actor.SingletonActorID, &appConfig))
 		assert.Equal(t, "smtp-secret", decryptSecret(t, inst.Config.EncryptionKey, appConfig["SmtpPassword"]))
 		delete(appConfig, "SmtpPassword")
 		assert.Equal(t, map[string]string{
-			"AppName":                    "Legacy ID",
-			"EmailVerification":          "optional",
-			"EmailLoginNotificationMode": "disabled",
+			"AppName":           "Legacy ID",
+			"EmailVerification": "optional",
 		}, appConfig)
 
 		var token signupTokenState
@@ -496,12 +495,12 @@ func TestUpgradeActorStateFromState(t *testing.T) {
 			require.NoError(t, moveActorData(t.Context(), inst))
 		}
 
-		// Everything but the switches and the secret must be carried over unchanged
+		// Everything but the switches, the settings that became user preferences or were removed, and the secret must be carried over unchanged
 		expected := before
 		delete(expected, "EmailVerificationEnabled")
 		delete(expected, "EmailLoginNotificationEnabled")
+		delete(expected, "EmailApiKeyExpirationEnabled")
 		expected["EmailVerification"] = "optional"
-		expected["EmailLoginNotificationMode"] = "disabled"
 		expected["SmtpPassword"] = after["SmtpPassword"]
 		assert.Equal(t, expected, after)
 
@@ -514,6 +513,72 @@ func TestUpgradeActorStateFromState(t *testing.T) {
 		require.NoError(t, readState(t, inst, appConfigActorType, actor.SingletonActorID, &rerun))
 		assert.Equal(t, after, rerun)
 	})
+}
+
+func TestUpgradeCarriesEmailSettingsOverToUsers(t *testing.T) {
+	for _, tt := range []struct {
+		name                 string
+		config               string
+		env                  map[string]string
+		wantNotifications    string
+		wantAPIKeyExpiryMail bool
+	}{
+		{name: "defaults of the earlier versions", config: `{"appName":"Legacy ID"}`, wantNotifications: "disabled"},
+		{name: "stored settings", config: `{"emailLoginNotificationMode":"ipAndUserAgent","emailApiKeyExpirationEnabled":"true"}`, wantNotifications: "unrecognizedBrowser", wantAPIKeyExpiryMail: true},
+		{name: "legacy switch", config: `{"emailLoginNotificationEnabled":"true"}`, wantNotifications: "unrecognizedBrowser"},
+		{name: "environment overrides the stored settings", config: `{"emailLoginNotificationMode":"always","emailApiKeyExpirationEnabled":"true"}`, env: map[string]string{"EMAIL_LOGIN_NOTIFICATION_ENABLED": "false", "EMAIL_API_KEY_EXPIRATION_ENABLED": "false"}, wantNotifications: "disabled"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			for name, value := range tt.env {
+				t.Setenv(name, value)
+			}
+			forEachDialect(t, func(t *testing.T, postgres bool) {
+				inst := newLegacyDatabase(t, postgres)
+				db := inst.DB
+				_, err := db.ExecContext(t.Context(), `INSERT INTO kv ("key", value) VALUES ($1, $2)`, legacyConfigKey, tt.config)
+				require.NoError(t, err)
+				for _, id := range []string{"9a1c1e0e-0b7c-4b7e-9d0f-2f1c8f0a1b01", "9a1c1e0e-0b7c-4b7e-9d0f-2f1c8f0a1b02"} {
+					_, err = db.ExecContext(t.Context(), `INSERT INTO users (id, username, first_name, last_name, display_name) VALUES ($1, $2, '', '', '')`, id, id)
+					require.NoError(t, err)
+				}
+
+				// A user who already has preferences, like after an interrupted run, keeps them
+				_, err = db.ExecContext(t.Context(), `INSERT INTO user_preferences (user_id, sign_in_notifications, api_key_expiry_emails, email_login_codes) VALUES ($1, 'always', TRUE, FALSE)`, "9a1c1e0e-0b7c-4b7e-9d0f-2f1c8f0a1b02")
+				require.NoError(t, err)
+
+				require.NoError(t, Upgrade(t.Context(), inst))
+
+				type preference struct {
+					notifications            string
+					apiKeyExpiry, loginCodes bool
+				}
+				rows, err := db.QueryContext(t.Context(), `SELECT sign_in_notifications, api_key_expiry_emails, email_login_codes FROM user_preferences ORDER BY user_id`)
+				require.NoError(t, err)
+				defer rows.Close()
+				var preferences []preference
+				for rows.Next() {
+					var p preference
+					require.NoError(t, rows.Scan(&p.notifications, &p.apiKeyExpiry, &p.loginCodes))
+					preferences = append(preferences, p)
+				}
+				require.NoError(t, rows.Err())
+				assert.Equal(t, []preference{
+					{tt.wantNotifications, tt.wantAPIKeyExpiryMail, true},
+					{"always", true, false},
+				}, preferences)
+
+				// The settings are gone from the app config, which v3 no longer has
+				var appConfig map[string]string
+				err = readState(t, inst, appConfigActorType, actor.SingletonActorID, &appConfig)
+				if err == nil {
+					assert.NotContains(t, appConfig, "EmailLoginNotificationMode")
+					assert.NotContains(t, appConfig, "EmailApiKeyExpirationEnabled")
+				} else {
+					require.ErrorIs(t, err, actor.ErrStateNotFound)
+				}
+			})
+		})
+	}
 }
 
 func TestUpgradeActorStateHashesTokens(t *testing.T) {
