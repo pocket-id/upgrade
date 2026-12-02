@@ -500,6 +500,7 @@ func TestUpgradeActorStateFromState(t *testing.T) {
 		delete(expected, "EmailVerificationEnabled")
 		delete(expected, "EmailLoginNotificationEnabled")
 		delete(expected, "EmailApiKeyExpirationEnabled")
+		delete(expected, "EmailOneTimeAccessAsAdminEnabled")
 		expected["EmailVerification"] = "optional"
 		expected["SmtpPassword"] = after["SmtpPassword"]
 		assert.Equal(t, expected, after)

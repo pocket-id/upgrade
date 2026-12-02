@@ -194,6 +194,9 @@ func upgradeAppConfig(ctx context.Context, db *sql.DB, store install.StateStore,
 	delete(state, "EmailLoginNotificationMode")
 	delete(state, "EmailApiKeyExpirationEnabled")
 
+	// v3 always lets admins send login codes once emails are on
+	delete(state, "EmailOneTimeAccessAsAdminEnabled")
+
 	// v3 creates a default config by itself when there is none
 	if len(state) == 0 {
 		return nil
