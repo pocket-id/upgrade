@@ -1,0 +1,1 @@
+ALTER TABLE scim_service_providers ADD COLUMN disabled BOOLEAN NOT NULL DEFAULT FALSE;
