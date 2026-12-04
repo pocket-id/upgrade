@@ -1,0 +1,1 @@
+ALTER TABLE user_preferences ADD COLUMN pinned_apps BLOB NOT NULL DEFAULT X'5B5D';
