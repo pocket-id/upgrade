@@ -22,7 +22,8 @@ const (
 	legacyInitedPath            = applicationAssetsPath + "/.inited"
 	// assetKeyPrefix prefixes the kv rows in which v3 records the file of each application asset, or an empty value for one an administrator deleted
 	assetKeyPrefix             = "application_asset_"
-	oidcClientImagesPath       = "oidc-client-images"
+	legacyClientImagesPath     = "oidc-client-images"
+	clientImagesPath           = "client-images"
 	defaultProfilePicturesPath = "profile-pictures/defaults"
 )
 
@@ -52,7 +53,7 @@ func upgradeStorage(ctx context.Context, db *sql.DB, files storage.FileStorage) 
 	if err != nil {
 		return fmt.Errorf("failed to record application assets: %w", err)
 	}
-	err = moveOidcClientImages(ctx, db, files)
+	err = moveClientImages(ctx, db, files)
 	if err != nil {
 		return fmt.Errorf("failed to move OIDC client logos: %w", err)
 	}
@@ -164,15 +165,15 @@ func recordApplicationAsset(ctx context.Context, db *sql.DB, name string, fileNa
 	return nil
 }
 
-// moveOidcClientImages moves client logos, which earlier versions stored under the raw client ID, to their hashed path
+// moveClientImages moves client logos, which earlier versions stored under the raw client ID in another folder, to their hashed path
 // Each logo is copied before it is deleted, so an interrupted move finishes on the next run
-func moveOidcClientImages(ctx context.Context, db *sql.DB, files storage.FileStorage) error {
-	paths, err := files.List(ctx, oidcClientImagesPath)
+func moveClientImages(ctx context.Context, db *sql.DB, files storage.FileStorage) error {
+	paths, err := files.List(ctx, legacyClientImagesPath)
 	if err != nil || len(paths) == 0 {
 		return err
 	}
 
-	rows, err := db.QueryContext(ctx, `SELECT id, image_type, dark_image_type FROM oidc_clients WHERE image_type IS NOT NULL OR dark_image_type IS NOT NULL`)
+	rows, err := db.QueryContext(ctx, `SELECT id, image_type, dark_image_type FROM clients WHERE image_type IS NOT NULL OR dark_image_type IS NOT NULL`)
 	if err != nil {
 		return err
 	}
@@ -199,9 +200,9 @@ func moveOidcClientImages(ctx context.Context, db *sql.DB, files storage.FileSto
 		}
 
 		for suffix, ext := range map[string]sql.NullString{"": imageType, "-dark": darkImageType} {
-			oldPath := path.Join(oidcClientImagesPath, legacyID+suffix+"."+ext.String)
+			oldPath := path.Join(legacyClientImagesPath, legacyID+suffix+"."+ext.String)
 			if ext.Valid && slices.Contains(paths, oldPath) {
-				moves[oldPath] = path.Join(oidcClientImagesPath, sha256Hex(clientID)+suffix+"."+ext.String)
+				moves[oldPath] = path.Join(clientImagesPath, sha256Hex(clientID)+suffix+"."+ext.String)
 			}
 		}
 	}
@@ -222,7 +223,7 @@ func moveOidcClientImages(ctx context.Context, db *sql.DB, files storage.FileSto
 	}
 
 	if len(moves) > 0 {
-		slog.Info("Moved OIDC client logos to their hashed paths", slog.Int("count", len(moves)))
+		slog.Info("Moved client logos to their hashed paths", slog.Int("count", len(moves)))
 	}
 	return nil
 }

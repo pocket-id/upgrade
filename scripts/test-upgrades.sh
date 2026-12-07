@@ -199,7 +199,7 @@ for i in "${!cases[@]}"; do
 	check "login notification mode is $notification" config_has emailLoginNotificationMode "$notification"
 	check "email verification is $verification" config_has emailVerification "$verification"
 	check "signup link works" signup_link_works
-	check "client logo served" serves_logo "/api/oidc/clients/$client/logo"
+	check "client logo served" serves_logo "/api/clients/$client/logo"
 	check "custom application logo served" serves_logo "/api/application-assets/logo?light=true"
 	check "default background served" curl -sf -o /dev/null "$base/api/application-assets/background"
 	check "sign-in works" sign_in_works

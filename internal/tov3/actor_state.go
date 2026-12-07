@@ -89,7 +89,7 @@ var appConfigFields = map[string]string{
 	"webauthnAuthenticatorAttachment":            "WebauthnAuthenticatorAttachment",
 	"webauthnAttestation":                        "WebauthnAttestation",
 	"cimdUrlAllowlist":                           "CIMDURLAllowlist",
-	"autoCreateOidcClientSecret":                 "AutoCreateOIDCClientSecret",
+	"autoCreateOidcClientSecret":                 "AutoCreateClientSecret",
 	"enabledFeatures":                            "EnabledFeatures",
 	"emailLoginNotificationEnabled":              "EmailLoginNotificationEnabled",
 	"emailVerificationEnabled":                   "EmailVerificationEnabled",

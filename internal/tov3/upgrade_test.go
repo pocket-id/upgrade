@@ -333,13 +333,13 @@ func TestUpgradeStorage(t *testing.T) {
 					"no-logo":     {nil, nil},
 					"lost-upload": {"png", nil},
 				} {
-					_, err = db.ExecContext(t.Context(), `INSERT INTO oidc_clients (id, created_at, image_type, dark_image_type) VALUES ($1, CURRENT_TIMESTAMP, $2, $3)`, id, imageTypes[0], imageTypes[1])
+					_, err = db.ExecContext(t.Context(), `INSERT INTO clients (id, created_at, image_type, dark_image_type) VALUES ($1, CURRENT_TIMESTAMP, $2, $3)`, id, imageTypes[0], imageTypes[1])
 					require.NoError(t, err)
 				}
 
 				listFiles := func() []string {
 					var all []string
-					for _, root := range []string{legacyApplicationAssetsPath, applicationAssetsPath, oidcClientImagesPath, "profile-pictures"} {
+					for _, root := range []string{legacyApplicationAssetsPath, applicationAssetsPath, legacyClientImagesPath, clientImagesPath, "profile-pictures"} {
 						paths, err := files.List(t.Context(), root)
 						require.NoError(t, err)
 						all = append(all, paths...)
@@ -349,9 +349,9 @@ func TestUpgradeStorage(t *testing.T) {
 				}
 				expected := []string{
 					"application-assets/logoDark.svg",
-					"oidc-client-images/" + sha256Hex(cimdClientID) + ".webp",
-					"oidc-client-images/" + sha256Hex("client") + "-dark.svg",
-					"oidc-client-images/" + sha256Hex("client") + ".png",
+					"client-images/" + sha256Hex(cimdClientID) + ".webp",
+					"client-images/" + sha256Hex("client") + "-dark.svg",
+					"client-images/" + sha256Hex("client") + ".png",
 					"profile-pictures/user.png",
 				}
 				slices.Sort(expected)
