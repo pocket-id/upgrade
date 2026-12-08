@@ -656,6 +656,50 @@ func TestUpgradeActorStateHashesTokens(t *testing.T) {
 	})
 }
 
+func TestUpgradeHashesOAuth2SessionKeys(t *testing.T) {
+	forEachDialect(t, func(t *testing.T, postgres bool) {
+		inst := newLegacyDatabase(t, postgres)
+		db := inst.DB
+		_, err := db.ExecContext(t.Context(), `INSERT INTO clients (id, created_at) VALUES ('client', CURRENT_TIMESTAMP)`)
+		require.NoError(t, err)
+
+		// Store the sessions the way v2 did, keyed by the signatures themselves
+		for _, s := range []struct{ id, kind, key, accessTokenKey string }{
+			{"9a1c1e0e-0b7c-4b7e-9d0f-2f1c8f0a1b01", "refresh_token", "refresh-signature", "access-signature"},
+			{"9a1c1e0e-0b7c-4b7e-9d0f-2f1c8f0a1b02", "access_token", "access-signature", ""},
+		} {
+			_, err = db.ExecContext(t.Context(), `INSERT INTO oauth2_sessions (id, created_at, kind, key, request_id, client_id, access_token_key, request_data) VALUES ($1, CURRENT_TIMESTAMP, $2, $3, 'request', 'client', $4, $5)`,
+				s.id, s.kind, s.key, s.accessTokenKey, []byte(`{"client_id":"client"}`))
+			require.NoError(t, err)
+		}
+
+		require.NoError(t, Upgrade(t.Context(), inst))
+
+		readKeys := func() [][2]string {
+			rows, err := db.QueryContext(t.Context(), `SELECT key, access_token_key FROM oauth2_sessions ORDER BY id`)
+			require.NoError(t, err)
+			defer rows.Close()
+			var keys [][2]string
+			for rows.Next() {
+				var k [2]string
+				require.NoError(t, rows.Scan(&k[0], &k[1]))
+				keys = append(keys, k)
+			}
+			require.NoError(t, rows.Err())
+			return keys
+		}
+		want := [][2]string{
+			{hashToken("refresh-signature"), hashToken("access-signature")},
+			{hashToken("access-signature"), ""},
+		}
+		assert.Equal(t, want, readKeys())
+
+		// A repeated run must not hash the hashes again
+		require.NoError(t, hashOAuth2SessionKeys(t.Context(), db))
+		assert.Equal(t, want, readKeys())
+	})
+}
+
 func TestMoveGeoLiteDB(t *testing.T) {
 	t.Chdir(t.TempDir())
 	require.NoError(t, os.Mkdir("data", 0700))

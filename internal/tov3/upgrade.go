@@ -50,6 +50,12 @@ func Upgrade(ctx context.Context, inst *install.Installation) error {
 		return err
 	}
 
+	// Store the OAuth2 sessions under the hashed keys v3 looks them up by
+	err = hashOAuth2SessionKeys(ctx, db)
+	if err != nil {
+		return err
+	}
+
 	// Move the stored files, using the storage backend Pocket ID is configured with
 	files, err := inst.OpenFileStorage(ctx)
 	if err != nil {
