@@ -34,7 +34,8 @@ CREATE TABLE apis (
     updated_at timestamp with time zone,
     name text NOT NULL,
     audience text NOT NULL,
-    allow_cimd_clients boolean DEFAULT false NOT NULL
+    allow_cimd_clients boolean DEFAULT false NOT NULL,
+    access_token_signing_alg text
 );
 
 CREATE TABLE audit_logs (

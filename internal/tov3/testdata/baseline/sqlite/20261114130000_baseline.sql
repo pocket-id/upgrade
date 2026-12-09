@@ -96,7 +96,7 @@ CREATE TABLE apis (
     updated_at DATETIME,
     name TEXT NOT NULL,
     audience TEXT NOT NULL UNIQUE
-, allow_cimd_clients BOOLEAN NOT NULL DEFAULT FALSE);
+, allow_cimd_clients BOOLEAN NOT NULL DEFAULT FALSE, access_token_signing_alg TEXT);
 
 CREATE TABLE api_permissions (
     id TEXT NOT NULL PRIMARY KEY,
