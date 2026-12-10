@@ -40,7 +40,7 @@ const (
 )
 
 // The fields of v3's app config by the key earlier versions stored them under
-// The last two are the switches that became modes, which only serve to derive the mode
+// The switches that became modes only serve to derive the mode
 var appConfigFields = map[string]string{
 	"appName":                    "AppName",
 	"sessionDuration":            "SessionDuration",
@@ -172,10 +172,11 @@ func upgradeAppConfig(ctx context.Context, db *sql.DB, store install.StateStore,
 		return err
 	}
 
-	// Two switches became settings with more than two modes, where the mode wins if a version already saved one
+	// Three switches became settings with more than two modes, where the mode wins if a version already saved one
 	for legacyField, mode := range map[string][2]string{
-		"EmailLoginNotificationEnabled": {"EmailLoginNotificationMode", "browserRecognition"},
-		"EmailVerificationEnabled":      {"EmailVerification", "optional"},
+		"EmailLoginNotificationEnabled":              {"EmailLoginNotificationMode", "browserRecognition"},
+		"EmailVerificationEnabled":                   {"EmailVerification", "optional"},
+		"EmailOneTimeAccessAsUnauthenticatedEnabled": {"EmailLoginCodes", "enabled"},
 	} {
 		if state[mode[0]] == "" && state[legacyField] != "" {
 			state[mode[0]] = "disabled"
@@ -249,8 +250,9 @@ func carryOverEmailPreferences(ctx context.Context, db *sql.DB, notificationMode
 	}
 
 	// SQLite needs the WHERE clause to tell the upsert apart from a join constraint
-	_, err := db.ExecContext(ctx, `INSERT INTO user_preferences (user_id, sign_in_notifications, api_key_expiry_emails, email_login_codes)
-		SELECT id, $1, $2, TRUE FROM users WHERE TRUE
+	// Login codes by email stay unset, so every user follows the admin's mode
+	_, err := db.ExecContext(ctx, `INSERT INTO user_preferences (user_id, sign_in_notifications, api_key_expiry_emails)
+		SELECT id, $1, $2 FROM users WHERE TRUE
 		ON CONFLICT (user_id) DO NOTHING`, signInNotifications, utils.IsTruthy(apiKeyExpiry))
 	return err
 }

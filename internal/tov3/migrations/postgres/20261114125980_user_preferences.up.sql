@@ -2,7 +2,7 @@ CREATE TABLE user_preferences (
     user_id uuid NOT NULL,
     sign_in_notifications text DEFAULT 'unrecognizedBrowser'::text NOT NULL,
     api_key_expiry_emails boolean DEFAULT true NOT NULL,
-    email_login_codes boolean DEFAULT true NOT NULL
+    email_login_codes boolean
 );
 
 ALTER TABLE ONLY user_preferences

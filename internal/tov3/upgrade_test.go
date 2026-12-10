@@ -409,7 +409,7 @@ func TestUpgradeActorStateFromKV(t *testing.T) {
 		})
 		require.NoError(t, err)
 		for key, value := range map[string]string{
-			legacyConfigKey:       `{"appName":"Legacy ID","smtpPassword":"smtp-secret","ldapBindPassword":"","emailVerificationEnabled":"true","emailLoginNotificationEnabled":"false","removedSetting":"value"}`,
+			legacyConfigKey:       `{"appName":"Legacy ID","smtpPassword":"smtp-secret","ldapBindPassword":"","emailVerificationEnabled":"true","emailLoginNotificationEnabled":"false","emailOneTimeAccessAsUnauthenticatedEnabled":"true","removedSetting":"value"}`,
 			legacySignupTokensKey: string(signupTokens),
 		} {
 			_, err = db.ExecContext(t.Context(), `INSERT INTO kv ("key", value) VALUES ($1, $2)`, key, value)
@@ -418,7 +418,7 @@ func TestUpgradeActorStateFromKV(t *testing.T) {
 
 		require.NoError(t, Upgrade(t.Context(), inst))
 
-		// The switch became a mode and the secret is encrypted, while empty and unknown settings are left to v3's defaults
+		// The switches became modes and the secret is encrypted, while empty and unknown settings are left to v3's defaults
 		var appConfig map[string]string
 		require.NoError(t, readState(t, inst, appConfigActorType, actor.SingletonActorID, &appConfig))
 		assert.Equal(t, "smtp-secret", decryptSecret(t, inst.Config.EncryptionKey, appConfig["SmtpPassword"]))
@@ -426,6 +426,7 @@ func TestUpgradeActorStateFromKV(t *testing.T) {
 		assert.Equal(t, map[string]string{
 			"AppName":           "Legacy ID",
 			"EmailVerification": "optional",
+			"EmailLoginCodes":   "enabled",
 		}, appConfig)
 
 		var token signupTokenState
@@ -501,7 +502,9 @@ func TestUpgradeActorStateFromState(t *testing.T) {
 		delete(expected, "EmailLoginNotificationEnabled")
 		delete(expected, "EmailApiKeyExpirationEnabled")
 		delete(expected, "EmailOneTimeAccessAsAdminEnabled")
+		delete(expected, "EmailOneTimeAccessAsUnauthenticatedEnabled")
 		expected["EmailVerification"] = "optional"
+		expected["EmailLoginCodes"] = "disabled"
 		expected["SmtpEnabled"] = "true"
 		expected["SmtpPassword"] = after["SmtpPassword"]
 		assert.Equal(t, expected, after)
@@ -551,8 +554,9 @@ func TestUpgradeCarriesEmailSettingsOverToUsers(t *testing.T) {
 				require.NoError(t, Upgrade(t.Context(), inst))
 
 				type preference struct {
-					notifications            string
-					apiKeyExpiry, loginCodes bool
+					notifications string
+					apiKeyExpiry  bool
+					loginCodes    *bool
 				}
 				rows, err := db.QueryContext(t.Context(), `SELECT sign_in_notifications, api_key_expiry_emails, email_login_codes FROM user_preferences ORDER BY user_id`)
 				require.NoError(t, err)
@@ -565,8 +569,8 @@ func TestUpgradeCarriesEmailSettingsOverToUsers(t *testing.T) {
 				}
 				require.NoError(t, rows.Err())
 				assert.Equal(t, []preference{
-					{tt.wantNotifications, tt.wantAPIKeyExpiryMail, true},
-					{"always", true, false},
+					{tt.wantNotifications, tt.wantAPIKeyExpiryMail, nil},
+					{"always", true, new(false)},
 				}, preferences)
 
 				// The settings are gone from the app config, which v3 no longer has
