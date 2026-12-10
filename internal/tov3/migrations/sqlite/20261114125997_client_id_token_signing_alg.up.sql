@@ -1,1 +1,1 @@
-ALTER TABLE clients ADD COLUMN id_token_signed_response_alg TEXT;
+ALTER TABLE clients ADD COLUMN id_token_signed_response_alg TEXT NOT NULL DEFAULT '';
